@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Krikbuzz Live</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f6b43">
+<style>
+:root{--bg:#f2f7f3;--card:#fff;--ink:#12251b;--mut:#5b6f63;--g:#0f6b43;--gold:#ffc83d;--line:#dfe9e2;--red:#d63a3a}
+[data-theme=dark]{--bg:#09130e;--card:#112119;--ink:#e8f3ec;--mut:#8fa89a;--g:#17b374;--line:#1e3529}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.top b{font-size:18px}.top b span{color:var(--g)}.sp{flex:1}
+.pill{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--line);color:var(--mut)}.pill.on{background:#d9f7e7;color:#0b6b3f}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 14px;background:var(--g);color:#fff;font-weight:600}
+button.ghost,#theme{background:transparent;color:var(--ink);border:1px solid var(--line)}button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input{font:inherit;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin-bottom:8px}
+.wrap{max-width:1000px;margin:auto;padding:16px;display:grid;gap:16px}@media(min-width:900px){.wrap{grid-template-columns:1.2fr 1fr}.hero{grid-column:1/-1}}
+.card,.hero{border-radius:20px;padding:18px}.card{background:var(--card);border:1px solid var(--line)}h2{font-size:16px;margin:0 0 10px}
+.hero{background:linear-gradient(135deg,#14935c,#0a3b27);color:#fff}.hero .m{opacity:.85}#score{font-size:60px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+#dots{display:flex;gap:8px;margin-top:10px;min-height:34px;flex-wrap:wrap}.d{width:34px;height:34px;border-radius:50%;border:2px solid #fff6;display:grid;place-items:center;font-weight:700}
+.d.big{background:var(--gold);border-color:var(--gold);color:#12251b}.d.w{background:var(--red);border-color:var(--red)}
+ul,ol{margin:0;padding:0;list-style:none}li{padding:8px 0;border-bottom:1px solid var(--line)}li:last-child{border:0}.mut,li small{color:var(--mut)}
+.row{display:flex;gap:8px}.row input{margin:0}#feed,#chat{max-height:340px;overflow:auto}
+#pb button[aria-pressed=true]{background:var(--gold);color:#12251b}#lb li{display:flex;justify-content:space-between}
+dialog{border:0;border-radius:20px;padding:22px;background:var(--card);color:var(--ink);width:min(360px,92vw)}dialog::backdrop{background:#0008}
+dialog button{width:100%;margin-top:6px}p{margin:8px 0 0;min-height:1.2em}
+</style></head><body>
+<header class="top"><b>🏏 Krikbuzz <span>Live</span></b><span id="live" class="pill">connecting</span><span class="sp"></span>
+<button id="theme" aria-label="Toggle dark mode">🌓</button><button id="acct">Log in</button></header>
+<main class="wrap">
+<section class="hero" aria-label="Scoreboard"><div id="inn" class="m"></div><div id="score" aria-live="polite">–</div><div id="meta" class="m">Loading match…</div><div id="dots"></div></section>
+<section class="card"><h2>Predict the next over</h2><div id="pq" class="mut"></div><div class="row" id="pb" style="margin-top:8px"></div><p id="pmsg" role="status"></p></section>
+<section class="card"><h2>Leaderboard</h2><ol id="lb"></ol></section>
+<section class="card"><h2>Ball by ball</h2><ul id="feed"><li class="mut">Waiting for the next ball…</li></ul></section>
+<section class="card"><h2>Fan chat</h2><ul id="chat"><li class="mut">No messages yet.</li></ul>
+<form id="cf" class="row" style="margin-top:8px"><input id="ct" maxlength="300" aria-label="Message" placeholder="Say something…"><button>Send</button></form><p id="cmsg" role="status"></p></section>
+<section class="card"><h2>Ask the match</h2><form id="af" class="row"><input id="aq" aria-label="Question" placeholder="Who is the top scorer?"><button>Ask</button></form><p id="ans" role="status"></p></section>
+</main>
+<dialog id="dlg"><form id="lf"><h2 id="dt">Log in</h2><input id="nm" placeholder="Your name" aria-label="Name" hidden><input id="em" type="email" required placeholder="Email" aria-label="Email"><input id="pw" type="password" required minlength="6" placeholder="Password (6+)" aria-label="Password"><p id="de" role="alert"></p><button>Continue</button><button type="button" id="sw" class="ghost">New here? Sign up</button><button type="button" id="cl" class="ghost">Cancel</button></form></dialog>
+<script>
+const $=s=>document.querySelector(s),BK=['0-5','6-10','11+'],store=(k,v)=>{try{return v===undefined?localStorage[k]:v===null?localStorage.removeItem(k):localStorage[k]=v}catch{}};
+document.documentElement.dataset.theme=store('theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+let tok=store('tok'),user=JSON.parse(store('user')||'null'),last=0,game=0,balls=[],retry=0,signup=false;
+const api=async(p,o={})=>{try{const r=await fetch('/api'+p,{...o,headers:{'content-type':'application/json',...(tok&&{authorization:'Bearer '+tok})},body:o.body&&JSON.stringify(o.body)});return{ok:r.ok,s:r.status,j:await r.json().catch(()=>({}))}}catch{return{ok:false,s:0,j:{error:'Network error'}}}};
+const li=(t,c)=>{const e=document.createElement('li');e.textContent=t;if(c)e.className=c;return e};
+const fill=(el,items,empty)=>{el.replaceChildren(...(items.length?items:[li(empty,'mut')]))};
+const cur=()=>{const b=balls.at(-1),inn=b?.innings??1,l=balls.filter(x=>x.innings===inn),lg=l.filter(x=>!x.extra).length;return{b,inn,l,lg,open:Math.ceil(lg/6)}};
+function render(){const{b,inn,l,lg,open}=cur();if(!b)return;
+ const runs=l.reduce((s,x)=>s+x.runs,0),w=l.filter(x=>x.wicket).length,t1=balls.filter(x=>x.innings===1).reduce((s,x)=>s+x.runs,0);
+ $('#inn').textContent='Innings '+inn+(inn===2?' · target '+(t1+1):'');$('#score').textContent=runs+'/'+w;
+ $('#meta').textContent=`${Math.floor(lg/6)}.${lg%6} overs · run rate ${lg?(runs*6/lg).toFixed(2):'0.00'}`;
+ $('#dots').replaceChildren(...l.filter(x=>x.over===b.over).map(x=>{const d=document.createElement('span');d.className='d'+(x.wicket?' w':x.runs>3?' big':'');d.textContent=x.wicket?'W':x.extra?x.extra:x.runs;return d}));
+ $('#pq').textContent='Over '+(open+1)+' · pick the runs bucket';
+ fill($('#feed'),balls.slice(-20).reverse().map(x=>li(`${x.over}.${x.ball}  ${x.commentary||'…'}`)),'');}
+BK.forEach((k,i)=>{const e=document.createElement('button');e.textContent=k;e.setAttribute('aria-pressed','false');e.style.flex=1;e.onclick=()=>pick(i,e);$('#pb').append(e)});
+async function pick(i,btn){if(!tok)return login();const{inn,open}=cur();const r=await api('/matches/demo/predictions',{method:'POST',body:{innings:inn,over:open,bucket:BK[i]}});
+ $('#pmsg').textContent=r.ok?`Saved: ${BK[i]} for over ${open+1}`:r.s===409?r.j.error:r.j.error||'Something went wrong';
+ if(r.ok)[...$('#pb').children].forEach(b=>b.setAttribute('aria-pressed',b===btn))}
+async function lb(){const r=await api('/matches/demo/leaderboard');fill($('#lb'),(r.j.leaderboard||[]).map((x,i)=>{const e=li(`${i+1}. ${x.name}`);const s=document.createElement('b');s.textContent=x.points+' pts';e.append(s);return e}),'No predictions scored yet.')}
+const chatLi=m=>{const e=li(m.text);const s=document.createElement('small');s.textContent=m.name+': ';e.prepend(s);return e};
+async function loadChat(){const r=await api('/matches/demo/chat');fill($('#chat'),(r.j.messages||[]).map(chatLi),'No messages yet.');$('#chat').scrollTop=1e9}
+function connect(){const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${last}`);
+ ws.onopen=()=>{retry=0;$('#live').textContent='● LIVE';$('#live').className='pill on'};
+ ws.onclose=()=>{$('#live').textContent='reconnecting…';$('#live').className='pill';setTimeout(connect,Math.min(1000*2**retry++,8000))};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.type==='ball'){if(m.seq<=last)return;if(m.game!==game){balls=[];game=m.game}balls.push(m);last=m.seq;render()}
+  else if(m.type==='commentary'){const b=balls.find(x=>x.seq===m.seq);if(b){b.commentary=m.text;render()}}
+  else if(m.type==='chat'){if($('#chat').firstChild?.className==='mut')$('#chat').replaceChildren();$('#chat').append(chatLi(m));$('#chat').scrollTop=1e9}
+  else if(m.type==='leaderboard')lb()}}
+async function init(){const r=await api('/matches/demo/state');
+ if(!r.ok){$('#meta').textContent="Couldn't reach the server. Retrying…";return setTimeout(init,3000)}
+ balls=r.j.balls;last=r.j.seq;game=balls.at(-1)?.game||0;render();connect();lb();loadChat()}
+function login(){$('#de').textContent='';$('#dlg').showModal()}
+function setAcct(){$('#acct').textContent=user?'Log out · '+user.name:'Log in'}
+$('#acct').onclick=()=>{if(user){tok=user=null;store('tok',null);store('user',null);setAcct()}else login()};
+$('#theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;store('theme',t)};
+$('#cl').onclick=()=>$('#dlg').close();
+$('#sw').onclick=()=>{signup=!signup;$('#nm').hidden=!signup;$('#nm').required=signup;$('#dt').textContent=signup?'Sign up':'Log in';$('#sw').textContent=signup?'Have an account? Log in':'New here? Sign up'};
+$('#lf').onsubmit=async e=>{e.preventDefault();const r=await api('/auth/'+(signup?'signup':'login'),{method:'POST',body:{email:$('#em').value,password:$('#pw').value,name:$('#nm').value}});
+ if(!r.ok)return $('#de').textContent=r.j.error||'Failed';tok=r.j.token;user=r.j.user;store('tok',tok);store('user',JSON.stringify(user));setAcct();$('#dlg').close()};
+$('#cf').onsubmit=async e=>{e.preventDefault();if(!tok)return login();const t=$('#ct').value.trim();if(!t)return;
+ const r=await api('/matches/demo/chat',{method:'POST',body:{text:t}});$('#cmsg').textContent=r.ok?'':r.s===422?'Blocked: please keep it respectful.':r.s===429?'Slow down: 5 messages per 10 seconds.':r.j.error||'Failed';if(r.ok)$('#ct').value=''};
+$('#af').onsubmit=async e=>{e.preventDefault();const q=$('#aq').value.trim();if(!q)return;$('#ans').textContent='Thinking…';
+ const r=await api('/matches/demo/ask',{method:'POST',body:{question:q}});$('#ans').textContent=r.ok?r.j.answer:r.j.error||'Failed'};
+setAcct();init();
+</script></body></html>
