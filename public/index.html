@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Krikbuzz Live</title>
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f6b43">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f6b43"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png">
 <style>
 :root{--bg:#f2f7f3;--card:#fff;--ink:#12251b;--mut:#5b6f63;--g:#0f6b43;--gold:#ffc83d;--line:#dfe9e2;--red:#d63a3a}
 [data-theme=dark]{--bg:#09130e;--card:#112119;--ink:#e8f3ec;--mut:#8fa89a;--g:#17b374;--line:#1e3529}
@@ -22,15 +22,16 @@ dialog{border:0;border-radius:20px;padding:22px;background:var(--card);color:var
 dialog button{width:100%;margin-top:6px}p{margin:8px 0 0;min-height:1.2em}
 </style></head><body>
 <header class="top"><b>🏏 Krikbuzz <span>Live</span></b><span id="live" class="pill">connecting</span><span class="sp"></span>
-<button id="theme" aria-label="Toggle dark mode">🌓</button><button id="acct">Log in</button></header>
+<button id="bell" class="ghost" aria-label="Wicket alerts">🔔</button><button id="theme" aria-label="Toggle dark mode">🌓</button><button id="acct">Log in</button></header>
 <main class="wrap">
 <section class="hero" aria-label="Scoreboard"><div id="inn" class="m"></div><div id="score" aria-live="polite">–</div><div id="meta" class="m">Loading match…</div><div id="dots"></div></section>
 <section class="card"><h2>Predict the next over</h2><div id="pq" class="mut"></div><div class="row" id="pb" style="margin-top:8px"></div><p id="pmsg" role="status"></p></section>
 <section class="card"><h2>Leaderboard</h2><ol id="lb"></ol></section>
+<section class="card" id="sumc" hidden><h2>Innings summary</h2><p id="sumh"></p><ul id="sumu"></ul></section>
 <section class="card"><h2>Ball by ball</h2><ul id="feed"><li class="mut">Waiting for the next ball…</li></ul></section>
 <section class="card"><h2>Fan chat</h2><ul id="chat"><li class="mut">No messages yet.</li></ul>
 <form id="cf" class="row" style="margin-top:8px"><input id="ct" maxlength="300" aria-label="Message" placeholder="Say something…"><button>Send</button></form><p id="cmsg" role="status"></p></section>
-<section class="card"><h2>Ask the match</h2><form id="af" class="row"><input id="aq" aria-label="Question" placeholder="Who is the top scorer?"><button>Ask</button></form><p id="ans" role="status"></p></section>
+<section class="card"><h2>Ask the match</h2><form id="af" class="row"><input id="aq" aria-label="Question" placeholder="Who is the top scorer?"><button>Ask</button><button type="button" id="mic" class="ghost" aria-label="Ask by voice">🎤</button></form><p id="ans" role="status"></p></section>
 </main>
 <dialog id="dlg"><form id="lf"><h2 id="dt">Log in</h2><input id="nm" placeholder="Your name" aria-label="Name" hidden><input id="em" type="email" required placeholder="Email" aria-label="Email"><input id="pw" type="password" required minlength="6" placeholder="Password (6+)" aria-label="Password"><p id="de" role="alert"></p><button>Continue</button><button type="button" id="sw" class="ghost">New here? Sign up</button><button type="button" id="cl" class="ghost">Cancel</button></form></dialog>
 <script>
@@ -59,13 +60,14 @@ function connect(){const ws=new WebSocket(`${location.protocol==='https:'?'wss':
  ws.onopen=()=>{retry=0;$('#live').textContent='● LIVE';$('#live').className='pill on'};
  ws.onclose=()=>{$('#live').textContent='reconnecting…';$('#live').className='pill';setTimeout(connect,Math.min(1000*2**retry++,8000))};
  ws.onmessage=e=>{const m=JSON.parse(e.data);
-  if(m.type==='ball'){if(m.seq<=last)return;if(m.game!==game){balls=[];game=m.game}balls.push(m);last=m.seq;render()}
+  if(m.type==='ball'){if(m.seq<=last)return;if(m.game!==game){balls=[];game=m.game}balls.push(m);last=m.seq;render();if(m.wicket)notify(m)}
+  else if(m.type==='summary')showSum(m)
   else if(m.type==='commentary'){const b=balls.find(x=>x.seq===m.seq);if(b){b.commentary=m.text;render()}}
   else if(m.type==='chat'){if($('#chat').firstChild?.className==='mut')$('#chat').replaceChildren();$('#chat').append(chatLi(m));$('#chat').scrollTop=1e9}
   else if(m.type==='leaderboard')lb()}}
 async function init(){const r=await api('/matches/demo/state');
  if(!r.ok){$('#meta').textContent="Couldn't reach the server. Retrying…";return setTimeout(init,3000)}
- balls=r.j.balls;last=r.j.seq;game=balls.at(-1)?.game||0;render();connect();lb();loadChat()}
+ balls=r.j.balls;last=start=r.j.seq;game=balls.at(-1)?.game||0;render();connect();lb();loadChat();loadSum()}
 function login(){$('#de').textContent='';$('#dlg').showModal()}
 function setAcct(){$('#acct').textContent=user?'Log out · '+user.name:'Log in'}
 $('#acct').onclick=()=>{if(user){tok=user=null;store('tok',null);store('user',null);setAcct()}else login()};
@@ -77,6 +79,14 @@ $('#lf').onsubmit=async e=>{e.preventDefault();const r=await api('/auth/'+(signu
 $('#cf').onsubmit=async e=>{e.preventDefault();if(!tok)return login();const t=$('#ct').value.trim();if(!t)return;
  const r=await api('/matches/demo/chat',{method:'POST',body:{text:t}});$('#cmsg').textContent=r.ok?'':r.s===422?'Blocked: please keep it respectful.':r.s===429?'Slow down: 5 messages per 10 seconds.':r.j.error||'Failed';if(r.ok)$('#ct').value=''};
 $('#af').onsubmit=async e=>{e.preventDefault();const q=$('#aq').value.trim();if(!q)return;$('#ans').textContent='Thinking…';
- const r=await api('/matches/demo/ask',{method:'POST',body:{question:q}});$('#ans').textContent=r.ok?r.j.answer:r.j.error||'Failed'};
+ const r=await api('/matches/demo/ask',{method:'POST',body:{question:q}});$('#ans').textContent=r.ok?r.j.answer:r.j.error||'Failed';voice=false};
+let start=0,voice=false;
+async function loadSum(){showSum((await api('/matches/demo/summary')).j.summary)}
+function showSum(s){if(!s)return;$('#sumc').hidden=false;$('#sumh').textContent=s.headline;fill($('#sumu'),s.highlights.map(h=>li(h)),'')}
+const notify=m=>{if(!self.Notification||Notification.permission!=='granted'||m.seq<=start)return;const t='Wicket!',o={body:`${m.batter} out for ${m.batterRuns??0}. ${m.teamScore??''}`};navigator.serviceWorker?.ready.then(r=>r.showNotification(t,o)).catch(()=>new Notification(t,o))};
+$('#bell').onclick=async()=>{if(!self.Notification){$('#pmsg').textContent='Notifications are not supported here.';return}$('#bell').textContent=(await Notification.requestPermission())==='granted'?'🔔 On':'🔕'};
+const SR=self.SpeechRecognition||self.webkitSpeechRecognition;
+if(!SR)$('#mic').hidden=true;else $('#mic').onclick=()=>{const r=new SR();r.lang='en-IN';r.onresult=e=>{$('#aq').value=e.results[0][0].transcript;voice=true;$('#af').requestSubmit()};r.onerror=()=>$('#ans').textContent='Could not hear you.';r.start();$('#ans').textContent='Listening…'};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 setAcct();init();
 </script></body></html>

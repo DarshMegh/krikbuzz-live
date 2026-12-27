@@ -15,13 +15,13 @@ export async function llm(system, user) {
 }
 
 export async function commentary(b) {
-  const t = await llm('You are a TV cricket commentator. Write 2 sentences, max 45 words, ball-by-ball style, using ONLY the fields in the ball JSON. Never add names, numbers or facts that are not in it.', JSON.stringify(b));
-  if (t) return t.replace(/\s+/g, ' ');
-  const who = `${b.bowler} to ${b.batter}`, d = b.length ? `${b.length} ${b.line}` : 'a delivery';
-  if (b.wicket) return `${who}, OUT ${b.how ?? ''}! ${d}, and ${b.batter} has to go for ${b.batterRuns ?? 0}. ${b.teamScore ?? ''} now.`.replace(' ,', ',');
-  if (b.extra) return `${who}, ${b.extra === 'wd' ? 'wide' : 'no-ball'}, one extra as ${b.bowler} strays. ${b.teamScore ?? ''}.`;
-  if (!b.shot) return b.runs ? `${who}, ${b.runs} run${b.runs > 1 ? 's' : ''}.` : `${who}, no run.`;
-  return `${who}, ${b.runs ? b.runs + (b.runs > 1 ? ' runs' : ' run') : 'no run'}, ${d} and ${b.batter} ${b.shot}. ${b.batter} is on ${b.batterRuns}, team ${b.teamScore}.`;
+  const t = await llm('You are a cricket commentator. Write ONE line, max 20 words, using ONLY the ball JSON. Use no number or name that is not in it.', JSON.stringify(b));
+  if (t) return t.split('\n')[0];
+  if (b.wicket) return `Wicket! ${b.batter} is out, bowled by ${b.bowler}.`;
+  if (b.extra) return `${b.extra === 'wd' ? 'Wide' : 'No-ball'} from ${b.bowler}, one extra.`;
+  if (b.runs === 6) return `SIX! ${b.batter} clears the rope off ${b.bowler}.`;
+  if (b.runs === 4) return `FOUR! ${b.batter} finds the boundary.`;
+  return b.runs ? `${b.batter} takes ${b.runs} off ${b.bowler}.` : `Dot ball from ${b.bowler}.`;
 }
 
 const BAD = /\b(fuck|shit|bitch|bastard|idiot|stupid|madarchod|bhosdi|chutiya|kill yourself|kys)\w*/i;
